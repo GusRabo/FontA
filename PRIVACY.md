@@ -43,6 +43,8 @@ own handling of that request is described in [GitHub's privacy statement](https:
 You can switch this off in **Settings**: turn off *Update automatically*. FontA then makes no network requests unless
 you press *Check for updates*. Updates are verified with a checksum before they are installed.
 
+The Microsoft Store version makes no network requests of its own: the Store delivers its updates.
+
 FontA has no sign-in, does not contact any server run by its author, and has no advertising, analytics or tracking.
 
 ## Things FontA changes on your PC, only when you ask

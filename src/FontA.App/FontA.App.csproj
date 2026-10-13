@@ -5,7 +5,9 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>FontA.App</RootNamespace>
     <UseWinUI>true</UseWinUI>
-    <WindowsPackageType>None</WindowsPackageType>
+    <!-- The normal build is unpackaged (Velopack installer). Pass -p:StorePackage=true to build the Microsoft Store (MSIX) package; see scripts/build-store-package.ps1. -->
+    <WindowsPackageType Condition="'$(StorePackage)' == 'true'">MSIX</WindowsPackageType>
+    <WindowsPackageType Condition="'$(StorePackage)' != 'true'">None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <Platforms>x64</Platforms>
     <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
@@ -42,5 +44,9 @@
   <ItemGroup>
     <ProjectReference Include="..\FontA.Core\FontA.Core.csproj" />
     <ProjectReference Include="..\FontA.Rendering\FontA.Rendering.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(StorePackage)' == 'true'">
+    <AppxManifest Include="Package\Package.appxmanifest" />
+    <Content Include="Package\Images\**" Link="Images\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

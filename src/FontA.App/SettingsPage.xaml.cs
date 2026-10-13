@@ -16,10 +16,15 @@ public sealed partial class SettingsPage : UserControl
         _main = main;
         _settings = main.Settings;
         var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "unknown";
-        var how = _main.Updates.IsReady ? "installed" : "not installed (development build)";
+        var how = FontA.Core.Activation.PackageIdentity.IsPackaged ? "Microsoft Store version" : _main.Updates.IsReady ? "installed" : "not installed (development build)";
         VersionText.Text = $"FontA {version}  ·  {how}  ·  library layout {FontLibrary.SchemaVersion}";
 
         LoadValues();
+        if (FontA.Core.Activation.PackageIdentity.IsPackaged)   // the Store version can't add itself to Windows startup
+        {
+            ((FrameworkElement)StartToggle.Parent).Visibility = Visibility.Collapsed;
+            ((FrameworkElement)HiddenToggle.Parent).Visibility = Visibility.Collapsed;
+        }
         RebuildFolders();
         RebuildDocumentFolders();
         main.FoldersChanged += () => { RebuildFolders(); RebuildDocumentFolders(); };

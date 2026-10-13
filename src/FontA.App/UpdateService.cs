@@ -12,7 +12,9 @@ public enum UpdateAvailability
     /// <summary>No update source is configured (no GitHub repository).</summary>
     NoSource,
     /// <summary>This copy wasn't installed by FontA's installer (for example a development build), so it can't update itself.</summary>
-    NotInstalled
+    NotInstalled,
+    /// <summary>This is the Microsoft Store version: the Store delivers updates.</summary>
+    StoreManaged
 }
 
 public enum UpdateStatus { UpToDate, Downloaded, Failed, Unavailable }
@@ -39,6 +41,7 @@ public sealed class UpdateService
 
     public UpdateService()
     {
+        if (FontA.Core.Activation.PackageIdentity.IsPackaged) return;   // the Store updates this version: no GitHub check, no Velopack
         try
         {
 #if DEBUG
@@ -61,7 +64,8 @@ public sealed class UpdateService
             .FirstOrDefault(a => a.Key == "UpdateRepoUrl")?.Value is { Length: > 0 } v ? v : null;
 
     public UpdateAvailability Availability =>
-        _manager == null ? UpdateAvailability.NoSource
+        FontA.Core.Activation.PackageIdentity.IsPackaged ? UpdateAvailability.StoreManaged
+        : _manager == null ? UpdateAvailability.NoSource
         : !_manager.IsInstalled ? UpdateAvailability.NotInstalled
         : UpdateAvailability.Ready;
 
@@ -69,6 +73,7 @@ public sealed class UpdateService
 
     public string Describe() => Availability switch
     {
+        UpdateAvailability.StoreManaged => "Updates for this version come from the Microsoft Store.",
         UpdateAvailability.NoSource => "No update source is set. Builds made by the release workflow check their own GitHub repository.",
         UpdateAvailability.NotInstalled => "This copy of FontA wasn't installed with its installer, so it can't update itself. Install it from a GitHub release to get updates.",
         _ => "Checks GitHub for new versions and installs them when you quit FontA."

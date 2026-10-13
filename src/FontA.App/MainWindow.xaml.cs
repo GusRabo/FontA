@@ -45,6 +45,8 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // The Store version can't register fonts with Windows (the registry is sandboxed), so Install isn't offered there. Activate still works.
+        if (PackageIdentity.IsPackaged) InstallButton.Visibility = Visibility.Collapsed;
         var dir = DataDirectory;
         Directory.CreateDirectory(dir);
         _lib = new FontLibrary(Path.Combine(dir, "library.db"));
@@ -86,7 +88,7 @@ public sealed partial class MainWindow : Window
         FontItem.ActivationChanged += OnItemActivationChanged;
 
         // Keep "start with Windows" pointing at wherever this copy of the app now lives (it moves when you update it).
-        try { if (_settings.StartWithWindows && Environment.ProcessPath is { } exe) _startup.RefreshPath(exe); }
+        try { if (!PackageIdentity.IsPackaged && _settings.StartWithWindows && Environment.ProcessPath is { } exe) _startup.RefreshPath(exe); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
         ApplyTheme(_settings.LightTheme);
         FontItem.ListSize = _settings.ListSize;
@@ -201,7 +203,8 @@ public sealed partial class MainWindow : Window
         string? error = null;
         try
         {
-            if (_settings.StartWithWindows)
+            if (PackageIdentity.IsPackaged) { }   // the Store version can't write the Run key (Windows sandboxes it), so the toggle is hidden there
+            else if (_settings.StartWithWindows)
             {
                 if (Environment.ProcessPath is { } exe) _startup.Enable(exe);
             }
@@ -403,7 +406,7 @@ public sealed partial class MainWindow : Window
 
     private async void OnInstallSelected(object s, RoutedEventArgs e)
     {
-        if (_selected != null) await ToggleInstallAsync(_selected);
+        if (!PackageIdentity.IsPackaged && _selected != null) await ToggleInstallAsync(_selected);
     }
 
     /// <summary>Shows newly indexed fonts while a scan runs, backing off in proportion to how long a refresh takes.</summary>
