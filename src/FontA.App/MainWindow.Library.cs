@@ -55,7 +55,6 @@ public sealed partial class MainWindow
     /// </summary>
     private void Refresh(bool incremental = false)
     {
-        FontItem.InkLevel = ((FrameworkElement)Content).ActualTheme == ElementTheme.Dark ? (byte)255 : (byte)0;
         var found = QueryFonts();
         double offset = incremental ? Scroller(FontGrid)?.VerticalOffset ?? 0 : 0;
 
@@ -164,7 +163,7 @@ public sealed partial class MainWindow
                       "is switched, so large folders are slow. FontA keeps working while it runs, and you can cancel at any time." +
                       (activate ? "\n\nA very large number of active fonts can also slow down Windows and the apps you use." : ""),
             PrimaryButtonText = verb, CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close, XamlRoot = Content.XamlRoot
+            DefaultButton = ContentDialogButton.Close, XamlRoot = Content.XamlRoot, RequestedTheme = DialogTheme
         };
         return await ask.ShowAsync() == ContentDialogResult.Primary;
     }

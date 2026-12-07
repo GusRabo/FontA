@@ -219,7 +219,7 @@ public sealed partial class SettingsPage : UserControl
             PrimaryButtonText = "Remove",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot
+            XamlRoot = XamlRoot, RequestedTheme = _settings.LightTheme ? ElementTheme.Light : ElementTheme.Dark
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary) _main.RemoveFolder(folder);
     }

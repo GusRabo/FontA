@@ -69,3 +69,29 @@ public class ActivationBatchTests
         finally { act.DeactivateAll(); Directory.Delete(dir, true); }
     }
 }
+
+public class ActivationResponsivenessTests
+{
+    [Fact]
+    public void Asking_whether_a_font_is_on_never_waits_for_windows_to_finish_adding_one()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        var files = Enumerable.Range(0, 20).Select(i => Path.Combine(dir, $"f{i}.ttf")).ToList();
+        foreach (var f in files) File.WriteAllText(f, "x");
+        var act = new FontActivator { BatchPause = TimeSpan.Zero };
+        act.AddResource = _ => { Thread.Sleep(100); return true; };      // a slow Windows
+        act.RemoveResource = _ => { };
+        try
+        {
+            var job = Task.Run(() => act.ActivateMany(files));
+            Thread.Sleep(150);                                           // in the middle of the job
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 10_000; i++) act.IsActive(files[i % files.Count]);   // what redrawing a big list does
+            Assert.True(clock.ElapsedMilliseconds < 500, $"10,000 questions took {clock.ElapsedMilliseconds} ms");
+            Assert.False(job.IsCompleted);                               // it really was asked while the job ran
+            Assert.True(job.Wait(TimeSpan.FromSeconds(30)));
+            Assert.All(files, f => Assert.True(act.IsActive(f)));
+        }
+        finally { act.DeactivateAll(); Directory.Delete(dir, true); }
+    }
+}

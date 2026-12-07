@@ -89,7 +89,6 @@ public sealed partial class MainWindow : Window
             _updates.ApplyWhenExited(_restartAfterExit);
             _lib.Dispose(); _renderer.Dispose(); _thumbs.Dispose();
         };
-        ((FrameworkElement)Content).ActualThemeChanged += (_, _) => Refresh();
         FontItem.ActivationChanged += OnItemActivationChanged;
 
         // Keep "start with Windows" in place and pointing at wherever this copy of the app now lives (it moves when you
@@ -386,16 +385,23 @@ public sealed partial class MainWindow : Window
 
     private void OnToggleTheme(object s, RoutedEventArgs e)
     {
-        var root = (FrameworkElement)Content;
-        bool toLight = root.ActualTheme == ElementTheme.Dark;
+        bool toLight = !_settings.LightTheme;
         _settings.LightTheme = toLight;
-        ApplyTheme(toLight);   // the grid redraws through ActualThemeChanged
+        ApplyTheme(toLight);
+        Refresh();             // previews are pictures, so they are drawn again in the new ink
+        RenderPreview();
     }
+
+    /// <summary>Pop-up boxes live outside the window's content, so they have to be told the theme.</summary>
+    private ElementTheme DialogTheme => _settings.LightTheme ? ElementTheme.Light : ElementTheme.Dark;
 
     /// <summary>Dark is the default; the title bar follows so there is no white strip above a dark window.</summary>
     private void ApplyTheme(bool light)
     {
         ((FrameworkElement)Content).RequestedTheme = light ? ElementTheme.Light : ElementTheme.Dark;
+        // Black previews on light, white on dark. Taken from the choice itself: asking the window for its theme can still
+        // give Windows' own (dark) while the window is being set up, which drew white text on a light background.
+        FontItem.InkLevel = light ? (byte)0 : (byte)255;
         var bar = AppWindow.TitleBar;
         var back = light ? Windows.UI.Color.FromArgb(255, 243, 243, 243) : Windows.UI.Color.FromArgb(255, 32, 32, 32);
         var fore = light ? Windows.UI.Color.FromArgb(255, 0, 0, 0) : Windows.UI.Color.FromArgb(255, 255, 255, 255);
@@ -449,7 +455,7 @@ public sealed partial class MainWindow : Window
                 PrimaryButtonText = "Install",
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Close,
-                XamlRoot = Content.XamlRoot
+                XamlRoot = Content.XamlRoot, RequestedTheme = DialogTheme
             };
             if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
         }
@@ -464,7 +470,7 @@ public sealed partial class MainWindow : Window
             Title = install ? "Couldn't install font" : "Font uninstalled",
             Content = message,
             CloseButtonText = "OK",
-            XamlRoot = Content.XamlRoot
+            XamlRoot = Content.XamlRoot, RequestedTheme = DialogTheme
         }.ShowAsync();
     }
 
@@ -609,7 +615,7 @@ public sealed partial class MainWindow : Window
         var info = _selected.Info;
         double scale = FontItem.Scale;       // sharp on high-density displays
         int w = (int)Math.Round(308 * scale), h = (int)Math.Round(240 * scale);
-        bool dark = ((FrameworkElement)Content).ActualTheme == ElementTheme.Dark;
+        bool dark = FontItem.InkLevel == 255;
         var ink = dark ? new Vortice.Mathematics.Color4(1f, 1f, 1f, 1f) : new Vortice.Mathematics.Color4(0f, 0f, 0f, 1f);
         var bytes = _renderer.Render(new PreviewRequest(info.Path, info.Family, SampleBox.Text, (float)(SizeSlider.Value * scale), w, h,
             _axisValues.Count > 0 ? new Dictionary<string, float>(_axisValues) : null,
@@ -627,7 +633,7 @@ public sealed partial class MainWindow : Window
         var dlg = new ContentDialog
         {
             Title = "New collection", Content = box, PrimaryButtonText = "Create", CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = DialogTheme
         };
         if (await dlg.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(box.Text)) return;
         var name = box.Text.Trim();
@@ -881,7 +887,7 @@ public sealed partial class MainWindow : Window
                 Title = "Keyboard shortcuts",
                 Content = new ScrollViewer { Content = grid, MaxHeight = 460 },
                 CloseButtonText = "Close",
-                XamlRoot = Content.XamlRoot
+                XamlRoot = Content.XamlRoot, RequestedTheme = DialogTheme
             }.ShowAsync();
         }
         finally { _helpOpen = false; }
@@ -901,7 +907,7 @@ public sealed partial class MainWindow : Window
             Title = "Rename collection",
             Content = new StackPanel { Spacing = 8, Children = { box, error } },
             PrimaryButtonText = "Rename", CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = Content.XamlRoot, RequestedTheme = DialogTheme
         };
         // Keep the dialog open on a blank or duplicate name so the person can fix it instead of starting over.
         dlg.PrimaryButtonClick += (_, a) =>

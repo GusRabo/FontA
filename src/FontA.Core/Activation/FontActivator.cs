@@ -8,8 +8,38 @@ namespace FontA.Core.Activation;
 /// </summary>
 public sealed class FontActivator
 {
+    // Two locks. Windows can take a good fraction of a second to add one font, and the window asks "is this on?" for
+    // every font it shows (thousands of them), so that question must never wait for Windows: _gate only guards the set
+    // and is held for an instant, while _change keeps two switches of the same font from overlapping.
     private readonly object _gate = new();
+    private readonly object _change = new();
     private readonly HashSet<string> _active = new(StringComparer.OrdinalIgnoreCase);
+
+    internal Func<string, bool> AddResource { get; set; } = p => FontNative.AddFontResourceEx(p, 0, IntPtr.Zero) != 0;
+    internal Action<string> RemoveResource { get; set; } = p => FontNative.RemoveFontResourceEx(p, 0, IntPtr.Zero);
+
+    /// <summary>Switches one file on if it isn't. True when it newly became active.</summary>
+    private bool SwitchOn(string path)
+    {
+        lock (_change)
+        {
+            if (IsActive(path) || !AddResource(path)) return false;
+            lock (_gate) _active.Add(path);
+            return true;
+        }
+    }
+
+    /// <summary>Switches one file off if it is on. True when it was.</summary>
+    private bool SwitchOff(string path)
+    {
+        lock (_change)
+        {
+            if (!IsActive(path)) return false;
+            RemoveResource(path);
+            lock (_gate) _active.Remove(path);
+            return true;
+        }
+    }
 
     /// <summary>How many fonts are switched in one go before FontA lets Windows and its own window catch up.</summary>
     public int BatchSize { get; set; } = 100;
@@ -48,12 +78,8 @@ public sealed class FontActivator
     public bool Activate(string path)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        lock (_gate)
-        {
-            if (_active.Contains(path)) return true;
-            if (FontNative.AddFontResourceEx(path, 0, IntPtr.Zero) == 0) return false;
-            _active.Add(path);
-        }
+        if (IsActive(path)) return true;
+        if (!SwitchOn(path)) return IsActive(path);
         Broadcast();
         Changed?.Invoke();
         return true;
@@ -72,14 +98,7 @@ public sealed class FontActivator
         foreach (var path in list)
         {
             if (ct.IsCancellationRequested) break;
-            lock (_gate)
-            {
-                if (!_active.Contains(path) && File.Exists(path) && FontNative.AddFontResourceEx(path, 0, IntPtr.Zero) != 0)
-                {
-                    _active.Add(path);
-                    changed = true;
-                }
-            }
+            if (File.Exists(path) && SwitchOn(path)) changed = true;
             done++;
             if (progress != null && (done % 25 == 0 || done == list.Count)) progress.Report((done, list.Count));
             if (done % BatchSize == 0 && done < list.Count) ct.WaitHandle.WaitOne(BatchPause);   // wakes early if cancelled
@@ -97,14 +116,7 @@ public sealed class FontActivator
         foreach (var path in list)
         {
             if (ct.IsCancellationRequested) break;
-            lock (_gate)
-            {
-                if (_active.Remove(path))
-                {
-                    FontNative.RemoveFontResourceEx(path, 0, IntPtr.Zero);
-                    removed++;
-                }
-            }
+            if (SwitchOff(path)) removed++;
             done++;
             if (progress != null && (done % 25 == 0 || done == list.Count)) progress.Report((done, list.Count));
             if (done % BatchSize == 0 && done < list.Count) ct.WaitHandle.WaitOne(BatchPause);
@@ -125,11 +137,7 @@ public sealed class FontActivator
     public bool Deactivate(string path)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        lock (_gate)
-        {
-            if (!_active.Remove(path)) return false;
-            FontNative.RemoveFontResourceEx(path, 0, IntPtr.Zero);
-        }
+        if (!SwitchOff(path)) return false;
         Broadcast();
         Changed?.Invoke();
         return true;
