@@ -247,6 +247,7 @@ public sealed class FontItem : INotifyPropertyChanged
             if (install)
             {
                 _activator.Deactivate(_font.Info.Path); // the installed copy takes over
+                _lib.SetKeepOn(new[] { _font.Info.Path }, false);
                 var rec = _installer.Install(_font.Info);
                 _lib.MarkInstalled(_font.Info.Path, rec.DestPath, rec.ValueName);
             }
@@ -276,6 +277,7 @@ public sealed class FontItem : INotifyPropertyChanged
             if (_installed) return;
             _lib.TouchUsed(_font.Id);
             if (value) _activator.Activate(_font.Info.Path); else _activator.Deactivate(_font.Info.Path);
+            _lib.SetKeepOn(new[] { _font.Info.Path }, _activator.IsActive(_font.Info.Path));   // remembered for next time
             RaiseActiveChanged();
             ActivationChanged?.Invoke(this);
         }

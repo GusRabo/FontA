@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     private readonly FolderWatcher _watcher;
     private SettingsPage? _settingsPage;
     private bool _quitting;
+    private bool _closing;
     private readonly ActiveSessionJournal _journal;
     private System.Threading.Timer? _journalTimer;
     private readonly object _journalGate = new();
@@ -55,10 +56,13 @@ public sealed partial class MainWindow : Window
         _journal = new ActiveSessionJournal(Path.Combine(dir, "active-fonts.txt"));
         // If an earlier run was killed or crashed, Windows still has its fonts switched on: pick them up so they show as active.
         _activator.Adopt(_journal.LoadIfSameSession());
+        _lib.SetKeepOn(_activator.Active, true);
         _activator.Changed += ScheduleJournalSave;
         _thumbs = new ThumbnailCache(Path.Combine(dir, "thumbs"), memoryCapacity: 150);
         _thumbs.Prune(TimeSpan.FromDays(60));
-        ShouldStartHidden = _settings.StartHidden && Environment.GetCommandLineArgs().Contains(StartupRegistration.AutoStartArgument);
+        ShouldStartHidden = _settings.StartHidden && (PackageIdentity.IsPackaged
+            ? StoreStartup.LaunchedAtSignIn()
+            : Environment.GetCommandLineArgs().Contains(StartupRegistration.AutoStartArgument));
 
         var iconPath = AppIcon.SaveTo(Path.Combine(dir, "fonta.ico"));
         if (iconPath != null) AppWindow.SetIcon(iconPath);
@@ -70,6 +74,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            _closing = true;
             _wheelHook?.Dispose();
             CancelQuietly(_scanCts); CancelQuietly(_pruneCts); CancelQuietly(_docCts);
             _watcher.Dispose(); _tray.Dispose();
@@ -87,8 +92,9 @@ public sealed partial class MainWindow : Window
         ((FrameworkElement)Content).ActualThemeChanged += (_, _) => Refresh();
         FontItem.ActivationChanged += OnItemActivationChanged;
 
-        // Keep "start with Windows" pointing at wherever this copy of the app now lives (it moves when you update it).
-        try { if (!PackageIdentity.IsPackaged && _settings.StartWithWindows && Environment.ProcessPath is { } exe) _startup.RefreshPath(exe); }
+        // Keep "start with Windows" in place and pointing at wherever this copy of the app now lives (it moves when you
+        // update it, and clean-up tools sometimes remove the entry).
+        try { if (!PackageIdentity.IsPackaged && _settings.StartWithWindows && Environment.ProcessPath is { } exe) _startup.Enable(exe); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
         ApplyTheme(_settings.LightTheme);
         FontItem.ListSize = _settings.ListSize;
@@ -100,7 +106,7 @@ public sealed partial class MainWindow : Window
         unusedTimer.Start();
         RebuildNav();
         Refresh();
-        _ = ActivateAlwaysActiveAsync();
+        _ = RestoreActivationAsync();
 #if DEBUG
         // Test hook: FONTA_DEBUG_ACTIVATE=<folder> switches on every indexed font under that folder once the window is up.
         if (Environment.GetEnvironmentVariable("FONTA_DEBUG_ACTIVATE") is { Length: > 0 } dbgFolder)
@@ -145,6 +151,11 @@ public sealed partial class MainWindow : Window
 
     public UpdateService Updates => _updates;
     public AppSettings Settings => _settings;
+
+    /// <summary>Why Windows won't start the installer version at sign-in although it is set to, or null.</summary>
+    public string? StartupNote => !PackageIdentity.IsPackaged && _settings.StartWithWindows && _startup.IsDisabledByWindows
+        ? "Windows has FontA switched off at startup. Turn it on in Task Manager > Startup apps, or Settings > Apps > Startup."
+        : null;
     public FontLibrary Library => _lib;
 
     /// <summary>True when Windows started FontA at sign-in and the person asked for it to stay out of sight.</summary>
@@ -203,7 +214,7 @@ public sealed partial class MainWindow : Window
         string? error = null;
         try
         {
-            if (PackageIdentity.IsPackaged) { }   // the Store version can't write the Run key (Windows sandboxes it), so the toggle is hidden there
+            if (PackageIdentity.IsPackaged) { }   // the Store version uses a startup task instead of the Run key (see StoreStartup)
             else if (_settings.StartWithWindows)
             {
                 if (Environment.ProcessPath is { } exe) _startup.Enable(exe);

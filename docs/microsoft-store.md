@@ -17,7 +17,7 @@ A packaged app runs with a few rules the normal installer build doesn't have, so
 |---|---|---|
 | Browse, preview, favorites, tags, collections, activation, "Always", document checking, unused-font deactivation | Expected to work the same (to be confirmed in the first package test) | Activation uses Windows' own font API, which a full-trust package may call |
 | **Install** (register a font permanently with Windows) | Not offered | It writes to the registry, and Windows sandboxes a package's registry writes, so Windows would never see the font |
-| **Start on system start** / **Start hidden** | Hidden | They use a registry Run key (same reason). A Store-style startup task can be added later |
+| **Start on system start** / **Start hidden** | Works, through a Windows startup task declared in the package | The installer build uses a registry Run key instead, which a package can't |
 | Updates | Delivered by the Store | The GitHub updater is switched off in the Store version, so it makes no network requests at all |
 | Where data lives | Still `%LOCALAPPDATA%\FontA` as far as FontA is concerned; Windows keeps it in a private per-app copy and removes it when the app is uninstalled | Standard packaged-app behaviour |
 

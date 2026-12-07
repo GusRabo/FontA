@@ -19,6 +19,10 @@ This is a clean-room implementation inspired by the behaviour of FontBase; it co
   forward.
 - **Sidebar views with counts:** All, Recent (the last 100 fonts you used), Favorites, Active, Inactive, Always active and
   Installed, then your Collections, **Folders** and Tags. Collections, Folders and Tags can be collapsed.
+- **Folder tree:** the sidebar shows each folder you added with the folders inside it. Open a folder with its arrow, and
+  switch on a whole folder (a year, say), one folder inside it, or single fonts.
+- **Remembers what is on:** fonts you switched on are switched on again the next time FontA opens, even though they are
+  switched off when it quits (unless you turn that off).
 - **Fonts grouped by folder:** the grid shows your fonts under a heading for each folder they are in (a folder you added
   shows by name; folders inside it by their path from there). Click a folder in the sidebar to see just that one.
 - **Activation circles:** a round switch next to every font, every folder heading, and every folder and collection in

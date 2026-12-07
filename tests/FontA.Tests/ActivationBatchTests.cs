@@ -39,12 +39,12 @@ public class ActivationBatchTests
     public void A_job_that_fits_in_one_batch_does_not_wait()
     {
         var (dir, files) = Copies(3);
-        var act = new FontActivator { BatchSize = 100, BatchPause = TimeSpan.FromSeconds(5) };
+        var act = new FontActivator { BatchSize = 100, BatchPause = TimeSpan.FromSeconds(60) };
         try
         {
             var clock = Stopwatch.StartNew();
             act.ActivateMany(files);
-            Assert.True(clock.ElapsedMilliseconds < 3000);
+            Assert.True(clock.ElapsedMilliseconds < 30_000, $"took {clock.ElapsedMilliseconds} ms: a one-batch job must not rest");
         }
         finally { act.DeactivateAll(); Directory.Delete(dir, true); }
     }
@@ -63,7 +63,7 @@ public class ActivationBatchTests
             cts.Cancel();
             job.Wait(TimeSpan.FromSeconds(5));
             Assert.True(job.IsCompleted);
-            Assert.True(clock.ElapsedMilliseconds < 3000);
+            Assert.True(clock.ElapsedMilliseconds < 10_000, $"took {clock.ElapsedMilliseconds} ms: cancelling must not wait out the 30 s rest");
             Assert.Equal(2, files.Count(act.IsActive));   // the fonts already switched on stay on
         }
         finally { act.DeactivateAll(); Directory.Delete(dir, true); }

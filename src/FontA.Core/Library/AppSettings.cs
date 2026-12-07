@@ -72,6 +72,13 @@ public sealed class AppSettings
         set => _lib.SetSetting("docs.checkedAt", value.ToString());
     }
 
+    /// <summary>Sidebar folders the person opened or closed, i.e. those that differ from how they start out.</summary>
+    public IReadOnlyCollection<string> FolderToggles
+    {
+        get => (_lib.GetSetting("ui.folderToggles") ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        set => _lib.SetSetting("ui.folderToggles", string.Join('\n', value));
+    }
+
     private bool Get(string key, bool fallback) => _lib.GetSetting(key) switch { "1" => true, "0" => false, _ => fallback };
     private void Set(string key, bool value) => _lib.SetSetting(key, value ? "1" : "0");
 }

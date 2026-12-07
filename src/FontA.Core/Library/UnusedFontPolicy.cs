@@ -25,15 +25,17 @@ public static class UnusedFontPolicy
 
         var always = new HashSet<string>(library.AlwaysActivePaths(), StringComparer.OrdinalIgnoreCase);
         var active = new HashSet<string>(activator.Active, StringComparer.OrdinalIgnoreCase);
+        var kept = new HashSet<string>(library.KeepOnPaths(), StringComparer.OrdinalIgnoreCase);   // due to be switched on again at startup
         var done = new List<DeactivatedFont>();
         foreach (var path in stale)
         {
             bool wasAlways = always.Contains(path);
-            if (!wasAlways && !active.Contains(path)) continue;
+            if (!wasAlways && !active.Contains(path) && !kept.Contains(path)) continue;
             activator.Deactivate(path);
             if (wasAlways) library.SetAlwaysActiveForPath(path, false);
             done.Add(new DeactivatedFont(path, wasAlways));
         }
+        library.SetKeepOn(done.Select(d => d.Path), false);
         return done;
     }
 
@@ -44,6 +46,7 @@ public static class UnusedFontPolicy
         {
             activator.Activate(f.Path);
             if (f.WasAlwaysActive) library.SetAlwaysActiveForPath(f.Path, true);
+            library.SetKeepOn(new[] { f.Path }, true);
             library.TouchUsedPath(f.Path, now);
         }
     }

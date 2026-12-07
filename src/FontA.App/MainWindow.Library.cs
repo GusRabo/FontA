@@ -23,8 +23,8 @@ public sealed partial class MainWindow
     private sealed record NavStats(
         LibraryCounts Counts,
         int ActiveFonts,
-        IReadOnlyList<FolderGroup<(string Path, int Count)>> Folders,
-        IReadOnlyDictionary<string, List<string>> FolderPaths,
+        IReadOnlyList<FolderNode> Folders,
+        IReadOnlyDictionary<string, FolderNode> FolderNodes,
         HashSet<string> ActivePaths,
         IReadOnlyList<(long Id, string Name)> Collections,
         IReadOnlyDictionary<long, int> CollectionCounts,
@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         {
             NavKind.Active => found.Where(IsEffectivelyActive).ToList(),
             NavKind.Inactive => found.Where(f => !IsEffectivelyActive(f)).ToList(),
-            NavKind.Folder => found.Where(f => FolderGrouping.GroupKeyOf(f.Info.Path).Equals(_nav.Key, StringComparison.OrdinalIgnoreCase)).ToList(),
+            NavKind.Folder => found.Where(f => FolderGrouping.IsInside(f.Info.Path, _nav.Key)).ToList(),   // with everything below it
             _ => found
         };
     }
@@ -170,10 +170,13 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Switches the given files on or off in the background, with a progress panel the person can cancel.</summary>
-    private async Task RunActivationAsync(IReadOnlyList<string> todo, bool activate)
+    /// <param name="restoring">Switching back on what was on last time: what is remembered doesn't change.</param>
+    private async Task RunActivationAsync(IReadOnlyList<string> todo, bool activate, bool restoring = false)
     {
         if (todo.Count == 0 || _activationBusy) return;
         _activationBusy = true;
+        // Remember the choice before starting, so quitting half-way through doesn't lose it.
+        if (!restoring) _lib.SetKeepOn(todo, activate);
         _activationCts = new CancellationTokenSource();
         var cts = _activationCts;
         bool usePanel = _scanCts == null;           // don't fight a running scan over the progress panel
@@ -205,6 +208,8 @@ public sealed partial class MainWindow
                 else _activator.DeactivateMany(todo, progress, cts.Token);
             });
             await _activationTask;
+            // Cancelled or refused by Windows: forget the ones that didn't change. (Not when FontA is quitting.)
+            if (!restoring && !_closing) _lib.SetKeepOn(todo.Where(p => _activator.IsActive(p) != activate).ToList(), !activate);
             if (activate) _lib.TouchUsedPaths(todo.Where(_activator.IsActive).ToList(), DateTimeOffset.UtcNow);
         }
         finally
@@ -221,11 +226,16 @@ public sealed partial class MainWindow
         AfterBulkActivationChange();
     }
 
-    /// <summary>Turns on the fonts marked "Always" at startup, in the background so the window appears straight away.</summary>
-    private async Task ActivateAlwaysActiveAsync()
+    /// <summary>
+    /// At startup, switches back on the fonts that were on last time and the ones marked "Always", in the background so
+    /// the window appears straight away.
+    /// </summary>
+    private async Task RestoreActivationAsync()
     {
-        var paths = _lib.AlwaysActivePaths().Where(File.Exists).Where(p => !_activator.IsActive(p)).ToList();
-        if (paths.Count > 0) await RunActivationAsync(paths, activate: true);
+        var installed = _lib.InstalledPaths();
+        var paths = _lib.AlwaysActivePaths().Concat(_lib.KeepOnPaths()).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(p => !installed.Contains(p) && !_activator.IsActive(p) && File.Exists(p)).ToList();
+        if (paths.Count > 0) await RunActivationAsync(paths, activate: true, restoring: true);
     }
 
     private void AfterBulkActivationChange()
@@ -241,7 +251,8 @@ public sealed partial class MainWindow
 
     private IEnumerable<string> PathsFor(NavEntry entry) => entry.Kind switch
     {
-        NavKind.Folder => _stats is { } s && s.FolderPaths.TryGetValue(entry.Key, out var p) ? p : Array.Empty<string>(),
+        NavKind.Folder => _stats is { } s && s.FolderNodes.TryGetValue(entry.Key, out var n)
+            ? n.Files.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList() : Array.Empty<string>(),
         NavKind.Collection => _lib.CollectionPaths(entry.Id),
         _ => Array.Empty<string>()
     };
@@ -263,13 +274,19 @@ public sealed partial class MainWindow
         var active = new HashSet<string>(_activator.Active, StringComparer.OrdinalIgnoreCase);
         active.UnionWith(installed);
 
-        var folders = FolderGrouping.Group(pathCounts, p => p.Path, _lib.Folders());
-        var folderPaths = folders.ToDictionary(g => g.Key, g => g.Items.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-            StringComparer.OrdinalIgnoreCase);
+        var folders = FolderTree.Build(pathCounts, _lib.Folders());
+        var folderNodes = new Dictionary<string, FolderNode>(StringComparer.OrdinalIgnoreCase);
+        var walk = new Stack<FolderNode>(folders);
+        while (walk.Count > 0)
+        {
+            var n = walk.Pop();
+            folderNodes[n.Key] = n;
+            foreach (var child in n.Children) walk.Push(child);
+        }
         var collections = _lib.Collections();
         var collectionPaths = collections.ToDictionary(c => c.Id, c => _lib.CollectionPaths(c.Id).ToList());
 
-        return new NavStats(_lib.Counts(), pathCounts.Where(p => active.Contains(p.Path)).Sum(p => p.Count), folders, folderPaths,
+        return new NavStats(_lib.Counts(), pathCounts.Where(p => active.Contains(p.Path)).Sum(p => p.Count), folders, folderNodes,
             active, collections, _lib.CollectionCounts(), collectionPaths, _lib.TagCounts());
     }
 
@@ -315,11 +332,10 @@ public sealed partial class MainWindow
 
         AddHeader("FOLDERS");
         if (!_collapsedSections.Contains("FOLDERS"))
-            foreach (var g in _stats.Folders)
-            {
-                var item = AddRow(new(NavKind.Folder, g.Display, 0, g.Key), g.Display, dot: true);
-                ToolTipService.SetToolTip(item, g.Key == FolderGrouping.SystemKey ? "Fonts installed in Windows" : g.Key);
-            }
+        {
+            var toggled = new HashSet<string>(_settings.FolderToggles, StringComparer.OrdinalIgnoreCase);
+            foreach (var node in _stats.Folders) AddFolderRows(node, toggled);
+        }
 
         AddHeader("TAGS");
         if (!_collapsedSections.Contains("TAGS"))
@@ -334,7 +350,31 @@ public sealed partial class MainWindow
         if (offset > 0) RestoreScroll(NavList, offset);
     }
 
-    private ListViewItem AddRow(NavEntry entry, string label, bool dot = false, bool interactive = true)
+    /// <summary>
+    /// A folder's row, then (when it is open) the folders inside it. A folder you added that only holds other folders
+    /// starts open, so for example the year folders show; everything else starts closed.
+    /// </summary>
+    private void AddFolderRows(FolderNode node, HashSet<string> toggled)
+    {
+        bool hasChildren = node.Children.Count > 0;
+        bool open = hasChildren && (node.Depth == 0 && !node.HasOwnFiles) != toggled.Contains(node.Key);
+        var item = AddRow(new(NavKind.Folder, node.Display, 0, node.Key), node.Display, dot: true,
+            depth: node.Depth, expanded: hasChildren ? open : null, onExpand: () => ToggleFolder(node.Key));
+        ToolTipService.SetToolTip(item, node.Key == FolderGrouping.SystemKey ? "Fonts installed in Windows" : node.Key);
+        if (open)
+            foreach (var child in node.Children) AddFolderRows(child, toggled);
+    }
+
+    private void ToggleFolder(string key)
+    {
+        var toggled = new HashSet<string>(_settings.FolderToggles, StringComparer.OrdinalIgnoreCase);
+        if (!toggled.Remove(key)) toggled.Add(key);
+        _settings.FolderToggles = toggled;
+        RebuildNav();
+    }
+
+    private ListViewItem AddRow(NavEntry entry, string label, bool dot = false, bool interactive = true,
+        int depth = 0, bool? expanded = null, Action? onExpand = null)
     {
         ActivationDot? circle = null;
         if (dot)
@@ -352,6 +392,26 @@ public sealed partial class MainWindow
         if (circle != null) grid.Children.Add(circle);
         Grid.SetColumn(name, 1); Grid.SetColumn(count, 2);
         grid.Children.Add(name); grid.Children.Add(count);
+
+        if (entry.Kind == NavKind.Folder)
+        {
+            // Folder rows have an arrow column in front, and are indented by how deep they sit.
+            grid.ColumnDefinitions.Insert(0, new ColumnDefinition { Width = new GridLength(18) });
+            foreach (var child in grid.Children.OfType<FrameworkElement>()) Grid.SetColumn(child, Grid.GetColumn(child) + 1);
+            grid.Margin = new Thickness(depth * 14, 0, 0, 0);
+            if (expanded is { } isOpen)
+            {
+                var arrow = new Button
+                {
+                    Content = new FontIcon { Glyph = isOpen ? "\uE70D" : "\uE76C", FontSize = 10 },
+                    Padding = new Thickness(0), MinWidth = 18, Width = 18, Height = 28, BorderThickness = new Thickness(0),
+                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), VerticalAlignment = VerticalAlignment.Center
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(arrow, (isOpen ? "Close " : "Open ") + label);
+                arrow.Click += (_, _) => onExpand?.Invoke();
+                grid.Children.Add(arrow);
+            }
+        }
 
         var item = new ListViewItem { Content = grid, Tag = entry, Padding = new Thickness(4, 0, 12, 0), MinHeight = 0 };
         NavList.Items.Add(item);
@@ -379,8 +439,6 @@ public sealed partial class MainWindow
     {
         _stats = ComputeStats();
         var s = _stats;
-        var folderStats = s.Folders.ToDictionary(g => g.Key, g => (Total: g.Items.Sum(i => i.Count), Active: g.Items.Where(i => s.ActivePaths.Contains(i.Path)).Sum(i => i.Count)),
-            StringComparer.OrdinalIgnoreCase);
 
         foreach (var row in _navRows.Values)
         {
@@ -396,7 +454,11 @@ public sealed partial class MainWindow
                 case NavKind.Installed: count = s.Counts.Installed; break;
                 case NavKind.Tag: s.TagCounts.TryGetValue(row.Entry.Label, out count); break;
                 case NavKind.Folder:
-                    if (folderStats.TryGetValue(row.Entry.Key, out var f)) { count = f.Total; state = StateOf(f.Active, f.Total); }
+                    if (s.FolderNodes.TryGetValue(row.Entry.Key, out var node))
+                    {
+                        count = node.Files.Sum(i => i.Count);
+                        state = StateOf(node.Files.Where(i => s.ActivePaths.Contains(i.Path)).Sum(i => i.Count), count);
+                    }
                     break;
                 case NavKind.Collection:
                     s.CollectionCounts.TryGetValue(row.Entry.Id, out count);

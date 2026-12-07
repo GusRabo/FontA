@@ -51,6 +51,16 @@ public static class FolderGrouping
         return IsSystemFolder(folder) ? SystemKey : folder;
     }
 
+    /// <summary>True when the font file is in the folder this key stands for, or anywhere below it.</summary>
+    public static bool IsInside(string fontPath, string key)
+    {
+        var folder = FolderOf(fontPath);
+        if (key == SystemKey) return IsSystemFolder(folder);
+        var root = key.TrimEnd('\\', '/');
+        return folder.TrimEnd('\\', '/').Equals(root, StringComparison.OrdinalIgnoreCase)
+            || folder.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The folder containing a font file, normalised (no trailing separator, except for a drive root).</summary>
     public static string FolderOf(string fontPath)
     {

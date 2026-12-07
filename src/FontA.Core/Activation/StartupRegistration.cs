@@ -33,6 +33,22 @@ public sealed class StartupRegistration
         }
     }
 
+    /// <summary>
+    /// True when the entry is there but the person (or a tool) switched it off in Task Manager > Startup apps or
+    /// Settings, in which case Windows skips it. Windows records that as an odd first byte beside the Run key.
+    /// </summary>
+    public bool IsDisabledByWindows
+    {
+        get
+        {
+            if (_runKey != DefaultRunKey) return false;
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+            return IsOff(key?.GetValue(_valueName) as byte[]);
+        }
+    }
+
+    internal static bool IsOff(byte[]? approval) => approval is { Length: > 0 } && (approval[0] & 1) == 1;
+
     /// <summary>The registered command, or null when not registered.</summary>
     public string? Command
     {

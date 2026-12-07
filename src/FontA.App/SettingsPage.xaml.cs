@@ -20,17 +20,40 @@ public sealed partial class SettingsPage : UserControl
         VersionText.Text = $"FontA {version}  ·  {how}  ·  library layout {FontLibrary.SchemaVersion}";
 
         LoadValues();
-        if (FontA.Core.Activation.PackageIdentity.IsPackaged)   // the Store version can't add itself to Windows startup
-        {
-            ((FrameworkElement)StartToggle.Parent).Visibility = Visibility.Collapsed;
-            ((FrameworkElement)HiddenToggle.Parent).Visibility = Visibility.Collapsed;
-        }
+        _ = ShowStartupStateAsync();
         RebuildFolders();
         RebuildDocumentFolders();
         main.FoldersChanged += () => { RebuildFolders(); RebuildDocumentFolders(); };
         main.DocumentStatusChanged += ShowDocumentStatus;
         ShowDocumentStatus();
         _loading = false;
+    }
+
+    /// <summary>Says so when Windows itself won't start FontA; in the Store version, shows what Windows has recorded.</summary>
+    private async Task ShowStartupStateAsync()
+    {
+        string? note = _main.StartupNote;
+        if (FontA.Core.Activation.PackageIdentity.IsPackaged)
+        {
+            var (enabled, why) = await StoreStartup.GetAsync();
+            _loading = true; StartToggle.IsOn = enabled; _loading = false;
+            note = why;
+        }
+        ShowStartupNote(note);
+    }
+
+    private void ShowStartupNote(string? note)
+    {
+        StartNote.Text = note ?? "";
+        StartNote.Visibility = note == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async Task SetStoreStartupAsync(bool on)
+    {
+        var (enabled, why) = await StoreStartup.SetAsync(on);
+        _settings.StartWithWindows = enabled;
+        _loading = true; StartToggle.IsOn = enabled; _loading = false;
+        ShowStartupNote(why);
     }
 
     private void ShowDocumentStatus() => DocStatusText.Text = _main.DocumentStatus;
@@ -118,6 +141,11 @@ public sealed partial class SettingsPage : UserControl
         ErrorText.Text = error ?? "";
         ErrorText.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
 
+        if (toggle == StartToggle)
+        {
+            if (FontA.Core.Activation.PackageIdentity.IsPackaged) _ = SetStoreStartupAsync(on);
+            else ShowStartupNote(_main.StartupNote);
+        }
         if (toggle == UnusedToggle) _main.OnUnusedSettingsChanged();
         if (toggle == UpdateToggle && on) OnCheckForUpdates(this, null!);
     }

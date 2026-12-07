@@ -20,6 +20,10 @@ public static class PackageIdentity
 
     private static bool Detect()
     {
+#if DEBUG
+        // Test hook: pretend to be the Store version (without installing a package) to exercise that behaviour. Debug builds only.
+        if (Environment.GetEnvironmentVariable("FONTA_DEBUG_PACKAGED") == "1") return true;
+#endif
         if (!OperatingSystem.IsWindows()) return false;
         try
         {

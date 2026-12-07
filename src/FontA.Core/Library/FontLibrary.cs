@@ -60,6 +60,7 @@ public sealed partial class FontLibrary : IDisposable
         EnsureColumn("always_active", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("last_used", "INTEGER NOT NULL DEFAULT 0");   // unix seconds; 0 = not recorded yet
         EnsureColumn("ps_name", "TEXT NOT NULL DEFAULT ''");        // PostScript name, how documents refer to a font; '' = not read yet
+        EnsureColumn("keep_on", "INTEGER NOT NULL DEFAULT 0");      // switched on by the person: switch on again next time FontA opens
         Exec("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
         Migrate(found);
         Exec($"PRAGMA user_version={SchemaVersion}");
@@ -487,6 +488,24 @@ public sealed partial class FontLibrary : IDisposable
     }
 
     public void SetAlwaysActive(long fontId, bool value) => Run("UPDATE fonts SET always_active=$v WHERE id=$id", ("$v", value ? 1 : 0), ("$id", fontId));
+
+    /// <summary>
+    /// Remembers whether the person has these files switched on, so FontA can switch them on again the next time it
+    /// opens. Only the person's own choices (and the unused-font clean-up) change this; quitting does not.
+    /// </summary>
+    public void SetKeepOn(IEnumerable<string> paths, bool value)
+    {
+        using var tx = _db.BeginTransaction();
+        foreach (var path in paths)
+        {
+            using var c = Command("UPDATE fonts SET keep_on=$v WHERE path=$p", ("$v", value ? 1 : 0), ("$p", path));
+            c.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    /// <summary>Distinct file paths of the fonts to switch back on at startup.</summary>
+    public IReadOnlyList<string> KeepOnPaths() => Column("SELECT DISTINCT path FROM fonts WHERE keep_on=1 AND NOT is_hidden(path)");
 
     /// <summary>Distinct file paths of every always-active font (a .ttc counts once).</summary>
     public IReadOnlyList<string> AlwaysActivePaths() => Column("SELECT DISTINCT path FROM fonts WHERE always_active=1 AND NOT is_hidden(path)");

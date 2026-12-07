@@ -50,7 +50,11 @@
       </Grid>
       <Grid MinHeight="44">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock Text="Start on system start" VerticalAlignment="Center"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Start on system start"/>
+          <TextBlock x:Name="StartNote" Visibility="Collapsed" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource SystemFillColorCautionBrush}"/>
+        </StackPanel>
         <ToggleSwitch x:Name="StartToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled"/>
       </Grid>
       <Grid MinHeight="44">
@@ -74,7 +78,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel VerticalAlignment="Center">
           <TextBlock Text="Deactivate all fonts on app exit"/>
-          <TextBlock Text="Fonts marked Always stay active." Opacity="0.7" Style="{StaticResource CaptionTextBlockStyle}"/>
+          <TextBlock Text="Fonts you switched on come back when FontA opens again. Fonts marked Always also stay on while it is closed." TextWrapping="Wrap" Opacity="0.7" Style="{StaticResource CaptionTextBlockStyle}"/>
         </StackPanel>
         <ToggleSwitch x:Name="ExitToggle" Grid.Column="1" OnContent="" OffContent="" MinWidth="0" Toggled="OnToggled"/>
       </Grid>
